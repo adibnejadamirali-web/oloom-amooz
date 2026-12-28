@@ -23,6 +23,21 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Locate mobile_app folder
+        id: find_app
+        run: |
+          echo "Repository contents:"
+          find . -maxdepth 3 -not -path './.git*' | sort
+          PUBSPEC=$(find . -maxdepth 4 -name pubspec.yaml | head -n 1)
+          if [ -z "$PUBSPEC" ]; then
+            echo "::error::pubspec.yaml not found! Please make sure the mobile_app folder was uploaded to GitHub."
+            exit 1
+          fi
+          APP_DIR=$(dirname "$PUBSPEC")
+          echo "Found Flutter app at: $APP_DIR"
+          echo "app_dir=$APP_DIR" >> "$GITHUB_OUTPUT"
+          echo "APP_DIR=$APP_DIR" >> "$GITHUB_ENV"
+
       - name: Setup Java 17
         uses: actions/setup-java@v4
         with:
@@ -36,8 +51,8 @@ jobs:
           cache: true
 
       - name: Ensure Android Gradle wrapper & launcher icons exist
-        working-directory: mobile_app
         run: |
+          cd "$APP_DIR"
           if [ ! -f "android/gradlew" ]; then
             cp android/app/src/main/AndroidManifest.xml /tmp/oloom_manifest.xml
             flutter create . --platforms=android --org ir.oloomamooz --project-name oloom_amooz
@@ -47,19 +62,21 @@ jobs:
           fi
 
       - name: Install Dart/Flutter dependencies
-        working-directory: mobile_app
-        run: flutter pub get
+        run: |
+          cd "$APP_DIR"
+          flutter pub get
 
       - name: Analyze code (non-blocking report)
-        working-directory: mobile_app
-        run: flutter analyze --no-fatal-infos --no-fatal-warnings
+        run: |
+          cd "$APP_DIR"
+          flutter analyze --no-fatal-infos --no-fatal-warnings
 
       - name: Build Release APK
-        working-directory: mobile_app
         env:
           SB_URL: ${{ github.event.inputs.supabase_url || secrets.SUPABASE_URL || '' }}
           SB_KEY: ${{ github.event.inputs.supabase_anon_key || secrets.SUPABASE_ANON_KEY || '' }}
         run: |
+          cd "$APP_DIR"
           if [ -n "$SB_URL" ] && [ -n "$SB_KEY" ]; then
             echo "Building connected APK with Supabase..."
             flutter build apk --release \
@@ -74,5 +91,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: OloomAmooz-release-apk
-          path: mobile_app/build/app/outputs/flutter-apk/app-release.apk
+          path: ${{ steps.find_app.outputs.app_dir }}/build/app/outputs/flutter-apk/app-release.apk
           retention-days: 30
